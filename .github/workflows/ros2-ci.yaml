@@ -1,0 +1,75 @@
+name: ROS 2 CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: ${{ matrix.distro }}
+    runs-on: ubuntu-latest
+    container: ros:${{ matrix.distro }}-ros-base-${{ matrix.ubuntu }}
+    timeout-minutes: 30
+    continue-on-error: ${{ matrix.distro == 'rolling' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {distro: humble, ubuntu: jammy}
+          - {distro: jazzy, ubuntu: noble}
+          - {distro: lyrical, ubuntu: resolute}
+          - {distro: rolling, ubuntu: resolute}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src/joint_state_aggregator
+          persist-credentials: false
+
+      - name: Install dependencies
+        run: |
+          source /opt/ros/${{ matrix.distro }}/setup.bash
+          apt-get update
+          apt-get install -y python3-colcon-common-extensions python3-rosdep
+          if [[ ! -f /etc/ros/rosdep/sources.list.d/20-default.list ]]; then
+            rosdep init
+          fi
+          rosdep update --rosdistro "$ROS_DISTRO"
+          rosdep install --from-paths src --ignore-src --rosdistro "$ROS_DISTRO" -y
+          rosdep check --from-paths src --ignore-src --rosdistro "$ROS_DISTRO"
+
+      - name: Build
+        run: |
+          source /opt/ros/${{ matrix.distro }}/setup.bash
+          colcon build --packages-select joint_state_aggregator --symlink-install \
+            --cmake-args -DBUILD_TESTING=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+
+      - name: Test aggregation, timing and mimic joints
+        run: |
+          source install/setup.bash
+          colcon test --packages-select joint_state_aggregator \
+            --event-handlers console_direct+ --return-code-on-test-failure
+
+      - name: Report test results
+        if: always()
+        run: |
+          source /opt/ros/${{ matrix.distro }}/setup.bash
+          if [[ -d build/joint_state_aggregator ]]; then
+            colcon test-result --test-result-base build/joint_state_aggregator --verbose
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logs-${{ matrix.distro }}
+          path: |
+            log/
+            build/*/test_results/

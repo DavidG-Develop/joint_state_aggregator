@@ -1,0 +1,32 @@
+name: ROS 2 job status
+
+on:
+  workflow_call:
+    inputs:
+      distro:
+        required: true
+        type: string
+
+permissions:
+  actions: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check distribution result
+        uses: actions/github-script@v7
+        env:
+          DISTRO: ${{ inputs.distro }}
+        with:
+          script: |
+            const { data } = await github.rest.actions.listJobsForWorkflowRun({
+              ...context.repo,
+              run_id: context.payload.workflow_run.id,
+              filter: 'latest',
+              per_page: 100
+            });
+            const job = data.jobs.find(({ name }) => name === process.env.DISTRO);
+            if (job?.conclusion !== 'success') {
+              core.setFailed(process.env.DISTRO + ': ' + (job?.conclusion ?? 'job missing'));
+            }
