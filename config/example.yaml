@@ -1,0 +1,10 @@
+joint_state_aggregator:
+  ros__parameters:
+    source_list: [arm/joint_states, gripper/joint_states]
+    publish_rate: 50.0
+    source_timeout: 0.5
+    retain_stale: false
+    publish_unchanged: false
+    stamp_with_now: false
+    compute_mimic_joints: false
+    description_topic: robot_description
